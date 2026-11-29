@@ -10,7 +10,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.ttLib import TTFont
+
 HERE = Path(__file__).resolve().parent
+SUBTITLE = "מחווה לאמן יעקב אגם"
+SUBTITLE_FONT = Path(r"C:\Windows\Fonts\seguisb.ttf")  # Segoe UI Semibold, what the text showed on Windows
+SUBTITLE_SIZE = 46.0
+SUBTITLE_TRACKING = 2.0
 NAVY = "#232c5e"
 # The museum logo's dot colours, in an order that never repeats a neighbour.
 DOT_COLOURS = ("#e4432f", "#f6d21c", "#1fa3a8", "#6a5ea8", "#6bb7e6", "#1b7f3e",
@@ -72,14 +79,38 @@ def wordmark(words: list[str], origin_x: float, origin_y: float) -> tuple[list[s
     return [group], total
 
 
+def outlined_text(text: str, centre_x: float, baseline_y: float) -> str:
+    """The subtitle as glyph outlines, laid right to left. Real SVG text with direction="rtl" came out
+    reversed on iPhone Safari, so the letters are drawn as shapes and every browser shows the same thing."""
+    if not SUBTITLE_FONT.exists():
+        raise SystemExit(f"logo.py: subtitle font not found at {SUBTITLE_FONT}")
+    font = TTFont(SUBTITLE_FONT)
+    cmap, glyph_set = font.getBestCmap(), font.getGlyphSet()
+    scale = SUBTITLE_SIZE / font["head"].unitsPerEm
+    missing = [ch for ch in text if ord(ch) not in cmap]
+    if missing:
+        raise SystemExit(f"logo.py: {SUBTITLE_FONT.name} has no glyph for {missing}")
+    names = [cmap[ord(ch)] for ch in text]
+    advances = [glyph_set[name].width * scale + SUBTITLE_TRACKING for name in names]
+    x = centre_x + (sum(advances) - SUBTITLE_TRACKING) / 2   # right edge; Hebrew reads right to left
+    paths = []
+    for name, advance in zip(names, advances):
+        x -= advance - SUBTITLE_TRACKING
+        pen = SVGPathPen(glyph_set)
+        glyph_set[name].draw(pen)
+        if pen.getCommands():
+            paths.append(f'<path transform="translate({x:.2f},{baseline_y:.2f}) scale({scale:.5f},{-scale:.5f})" '
+                         f'd="{pen.getCommands()}"/>')
+        x -= SUBTITLE_TRACKING
+    return f'<g fill="{NAVY}">{"".join(paths)}</g>'
+
+
 def build_svg() -> str:
     pad, top = 50.0, 30.0
     parts, total = wordmark(["חנוכיית", "אש", "ומים"], pad + WORD_GAP / 2, top)
     width = total + 2 * pad + WORD_GAP
     subtitle_y = top + CAP + 78
-    subtitle = (f'<text x="{width / 2:.1f}" y="{subtitle_y:.1f}" text-anchor="middle" direction="rtl" '
-                f'font-family="Assistant, \'Segoe UI\', Arial, sans-serif" font-size="46" font-weight="600" '
-                f'letter-spacing="2" fill="{NAVY}">מחווה לאמן יעקב אגם</text>')
+    subtitle = outlined_text(SUBTITLE, width / 2, subtitle_y)
     rule_y = top + CAP + 30
     rule = "".join(
         f'<circle cx="{pad + i * (width - 2 * pad) / 24:.1f}" cy="{rule_y:.1f}" r="4" fill="{DOT_COLOURS[i % len(DOT_COLOURS)]}"/>'
